@@ -107,7 +107,33 @@ public class MainActivity extends Activity {
         add(content,button("Log in",0,()->{if(user.getText().toString().trim().equals("employee")&&pass.getText().toString().equals("demo123")){go("rooms");}else{error.setText("Incorrect username or password. Check and try again.");}}),16);
         note(content,"Employee demonstration account. Your account determines your role.");
     }
-    private void showRooms(){shell("Welcome","Employee access",false,false);note(content,"Login successful. Available rooms will be added in stage 2.");}
-    private void showRequest(){showRooms();}
-    private void showBookings(){showRooms();}
+    // STAGE2_BEGIN
+    private String pretty(String d){return LocalDate.parse(d).format(dateFormat);}
+    private String clock(int t){return String.format(Locale.ENGLISH,"%02d:%02d",t/60,t%60);}
+    private String interval(int s,int e){return clock(s)+"–"+clock(e);}
+    private boolean overlaps(int a,int b,int c,int d){return a<d&&c<b;}
+    private boolean available(String r,String date,int s,int e){
+        if(s>=e)return false;
+        if(date.equals(SAMPLE_DAY)&&overlaps(s,e,540,600)&&(r.equals("Meeting Room 4")||r.equals("Seminar Room 2")))return false;
+        for(Booking b:bookings)if(b.room.equals(r)&&b.day.equals(date)&&overlaps(s,e,b.start,b.end)&&(b.status.equals("Confirmed")||b.status.equals("Cancellation pending")))return false;
+        return true;
+    }
+    private void pickDate(){LocalDate d=LocalDate.parse(day);new DatePickerDialog(this,(v,y,m,dd)->{day=LocalDate.of(y,m+1,dd).toString();searched=false;render();},d.getYear(),d.getMonthValue()-1,d.getDayOfMonth()).show();}
+    private void pickTime(boolean first){int t=first?start:end;new TimePickerDialog(this,(v,h,m)->{if(first)start=h*60+m;else end=h*60+m;searched=false;render();},t/60,t%60,true).show();}
+    private void showRooms(){
+        shell("Available rooms","Employee access",false,true);
+        heading(content,"1  Choose your date and time");label(content,"Date");add(content,button(pretty(day),1,this::pickDate),12);
+        LinearLayout times=horizontal(),a=vertical(),b=vertical();label(a,"Start time");add(a,button(clock(start),1,()->pickTime(true)),0);label(b,"End time");add(b,button(clock(end),1,()->pickTime(false)),0);weighted(times,a,10);weighted(times,b,0);add(content,times,12);
+        add(content,button("Find available rooms",0,()->{if(start>=end){message("Check the time","End time must be after start time.");return;}searchDay=day;searchStart=start;searchEnd=end;searched=true;render();}),24);
+        heading(content,"2  Select an available room");
+        if(!searched){note(content,"Choose a valid time and select Find available rooms.");return;}
+        ArrayList<String> found=new ArrayList<>();for(String r:ROOMS)if(available(r,searchDay,searchStart,searchEnd))found.add(r);
+        add(content,text(found.size()+" rooms available for the selected time",14,MUTED,false),12);
+        if(found.isEmpty()){note(content,"No rooms are available. Try a different date or time.");return;}
+        boolean wide=getResources().getConfiguration().screenWidthDp>=600;
+        for(int i=0;i<found.size();i+=wide?2:1){if(wide){LinearLayout row=horizontal();weighted(row,roomCard(found.get(i)),8);if(i+1<found.size())weighted(row,roomCard(found.get(i+1)),0);else weighted(row,new View(this),0);add(content,row,10);}else add(content,roomCard(found.get(i)),10);}
+    }
+    private LinearLayout roomCard(String r){LinearLayout c=card();add(c,text(r,18,INK,true),6);status(c,"Available");add(c,button("Select room",1,()->{room=r;purpose="";go("request");}),0);return c;}
+    private void showRequest(){shell("Request a booking","Booking form will be added in stage 3",true,false);note(content,"Selected: "+room);}
+    private void showBookings(){shell("My bookings","Reservations will be added in stage 3",true,true);note(content,"This screen is under development.");}
 }
