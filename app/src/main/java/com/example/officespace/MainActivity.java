@@ -1,24 +1,113 @@
 package com.example.officespace;
 
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
+import android.content.Context;
+import android.widget.*;
+import java.io.Serializable;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Locale;
 
-import androidx.activity.EdgeToEdge;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
-
-public class MainActivity extends AppCompatActivity {
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
-        setContentView(R.layout.activity_main);
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
-            return insets;
-        });
+/** Employee UI prototype. Demo data only; no real authentication or server. */
+public class MainActivity extends Activity {
+    private static final int BLUE = Color.rgb(21,86,134), INK = Color.rgb(20,39,54), MUTED = Color.rgb(75,92,107), BG = Color.rgb(243,246,250), LINE = Color.rgb(204,215,225), WHITE = Color.WHITE, PALE = Color.rgb(230,240,248), RED = Color.rgb(155,40,50), GREEN = Color.rgb(28,99,68), AMBER = Color.rgb(123,78,12);
+    private static final String[] ROOMS = {"Meeting Room 1","Meeting Room 2","Meeting Room 3","Meeting Room 4","Meeting Room 5","Seminar Room 1","Seminar Room 2"};
+    private static final String SAMPLE_DAY = "2026-12-02";
+    private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMM yyyy",Locale.ENGLISH);
+    private LinearLayout root, content;
+    private String screen = "login", day = SAMPLE_DAY, searchDay = SAMPLE_DAY, room = "", purpose = "";
+    private int start = 540, end = 600, searchStart = 540, searchEnd = 600;
+    private boolean searched = true;
+    private final ArrayList<Booking> bookings = new ArrayList<>();
+    private static class Booking implements Serializable {
+        private static final long serialVersionUID = 1L;
+        String room, day, purpose, status; int start, end;
+        Booking(String r,String d,int s,int e,String p,String st){ room=r;day=d;start=s;end=e;purpose=p;status=st; }
     }
+    @Override public void onCreate(Bundle saved) {
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar);
+        super.onCreate(saved);
+        getWindow().setStatusBarColor(WHITE); getWindow().setNavigationBarColor(WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
+        if(saved==null){bookings.add(new Booking("Meeting Room 2",SAMPLE_DAY,540,600,"Team meeting","Confirmed"));}
+        else {
+            screen=saved.getString("screen","login"); day=saved.getString("day",SAMPLE_DAY); room=saved.getString("room",""); purpose=saved.getString("purpose","");
+            start=saved.getInt("start",540); end=saved.getInt("end",600); searched=saved.getBoolean("searched",true);
+            searchDay=saved.getString("searchDay",SAMPLE_DAY); searchStart=saved.getInt("searchStart",540); searchEnd=saved.getInt("searchEnd",600);
+            Object stored=saved.getSerializable("bookings"); if(stored instanceof ArrayList<?>) for(Object b:(ArrayList<?>)stored) if(b instanceof Booking) bookings.add((Booking)b);
+        }
+        render();
+    }
+    @Override protected void onSaveInstanceState(Bundle b){
+        super.onSaveInstanceState(b); b.putString("screen",screen);b.putString("day",day);b.putString("room",room);b.putString("purpose",purpose);b.putInt("start",start);b.putInt("end",end);b.putBoolean("searched",searched);b.putString("searchDay",searchDay);b.putInt("searchStart",searchStart);b.putInt("searchEnd",searchEnd);b.putSerializable("bookings",bookings);
+    }
+    @Override public void onBackPressed(){ if(screen.equals("login")){super.onBackPressed();}else if(screen.equals("request")||screen.equals("bookings")){screen="rooms";render();}else{logout();} }
+    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private GradientDrawable shape(int fill,int stroke,int radius){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(1),stroke);return g;}
+    private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private void add(LinearLayout p,View v,int bottom){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(bottom);p.addView(v,lp);}
+    private void weighted(LinearLayout p,View v,int right){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(right);p.addView(v,lp);}
+    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(dp(3),1);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    private void heading(LinearLayout p,String s){add(p,text(s,20,INK,true),10);}
+    private void label(LinearLayout p,String s){add(p,text(s,14,INK,true),5);}
+    private Button button(String s,int style,Runnable action){Button b=new Button(this);b.setText(s);b.setTextSize(15);b.setAllCaps(false);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setGravity(Gravity.CENTER);b.setTextColor(style==0?WHITE:style==2?RED:BLUE);b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22000000),shape(style==0?BLUE:WHITE,style==0?0:style==2?RED:BLUE,12),null));b.setOnClickListener(v->action.run());return b;}
+    private EditText field(String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setHintTextColor(MUTED);e.setTextColor(INK);e.setTextSize(16);e.setInputType(type);e.setPadding(dp(14),dp(12),dp(14),dp(12));e.setMinHeight(dp(52));e.setBackground(shape(WHITE,LINE,12));return e;}
+    private LinearLayout card(){LinearLayout l=vertical();l.setPadding(dp(15),dp(14),dp(15),dp(14));l.setBackground(shape(WHITE,LINE,14));return l;}
+    private void note(LinearLayout p,String s){TextView t=text(s,14,INK,false);t.setPadding(dp(14),dp(12),dp(14),dp(12));t.setBackground(shape(PALE,0,12));add(p,t,16);}
+    private void status(LinearLayout p,String s){int color=s.equals("Confirmed")||s.equals("Available")?GREEN:s.equals("Cancelled")||s.equals("Rejected")?RED:AMBER;TextView t=text(s,14,color,true);t.setPadding(dp(10),dp(5),dp(10),dp(5));t.setBackground(shape(color==GREEN?0xffe2f3ea:color==RED?0xfffce9eb:0xfffff0d5,0,10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.bottomMargin=dp(8);p.addView(t,lp);}
+    private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
+    private void go(String s){hideKeyboard();screen=s;render();}
+    private void logout(){purpose="";room="";go("login");}
+    private void message(String title,String detail){new AlertDialog.Builder(this).setTitle(title).setMessage(detail).setPositiveButton("OK",null).show();}
+    /** Scrollable, width-limited body adapts to narrow portrait and wide landscape. */
+    private void shell(String title,String subtitle,boolean back,boolean nav){
+        root=vertical();root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
+        if(Build.VERSION.SDK_INT>=30) getWindow().setDecorFitsSystemWindows(false);
+        if(Build.VERSION.SDK_INT>=30) root.setOnApplyWindowInsetsListener((v,insets)->{
+            if(Build.VERSION.SDK_INT>=30){android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(i.left,i.top,i.right,i.bottom);}
+            else{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());}return insets;
+        });
+        LinearLayout header=vertical();header.setBackgroundColor(WHITE);header.setPadding(dp(20),dp(8),dp(20),dp(12));
+        LinearLayout top=horizontal();TextView brand=text(back?"‹ Back":"OfficeSpace",15,BLUE,true);if(back){brand.setMinHeight(dp(48));brand.setGravity(Gravity.CENTER_VERTICAL);brand.setOnClickListener(v->go("rooms"));brand.setContentDescription("Back to available rooms");}weighted(top,brand,8);
+        if(!screen.equals("login")&&!back){Button out=button("Log out",1,this::logout);top.addView(out,new LinearLayout.LayoutParams(-2,-2));}add(header,top,4);add(header,text(title,26,INK,true),3);add(header,text(subtitle,14,MUTED,false),0);root.addView(header);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout outer=vertical();outer.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);scroll.addView(outer,new ScrollView.LayoutParams(-1,-2));
+        content=vertical();content.setPadding(dp(20),dp(20),dp(20),dp(24));outer.addView(content,new LinearLayout.LayoutParams(-1,-2));
+        outer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int width=Math.min(r-l,dp(720));if(width>0 && content.getParent()==outer && content.getLayoutParams().width!=width){content.getLayoutParams().width=width;content.requestLayout();}});
+        if(nav){LinearLayout bottom=horizontal();bottom.setPadding(dp(12),dp(8),dp(12),dp(8));bottom.setBackgroundColor(WHITE);weighted(bottom,button("Rooms",screen.equals("rooms")?0:1,()->go("rooms")),8);weighted(bottom,button("My bookings",screen.equals("bookings")?0:1,()->go("bookings")),0);root.addView(bottom);}
+        setContentView(root);root.requestFocus();root.requestApplyInsets();
+    }
+    private void render(){switch(screen){case "rooms":showRooms();break;case "request":showRequest();break;case "bookings":showBookings();break;default:showLogin();}}
+    private void showLogin(){
+        shell("OfficeSpace","Shared office space booking",false,false);
+        TextView emblem=text("▦",48,BLUE,true);emblem.setGravity(Gravity.CENTER);add(content,emblem,12);
+        TextView welcome=text("Welcome back",25,INK,true);welcome.setGravity(Gravity.CENTER);add(content,welcome,5);
+        TextView intro=text("Sign in using your assigned account.",15,MUTED,false);intro.setGravity(Gravity.CENTER);add(content,intro,24);
+        label(content,"Username");EditText user=field("Enter username",InputType.TYPE_CLASS_TEXT);add(content,user,16);
+        label(content,"Password");EditText pass=field("Enter password",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);add(content,pass,8);
+        TextView error=text("",14,RED,true);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);add(content,error,10);
+        add(content,button("Log in",0,()->{if(user.getText().toString().trim().equals("employee")&&pass.getText().toString().equals("demo123")){go("rooms");}else{error.setText("Incorrect username or password. Check and try again.");}}),16);
+        note(content,"Employee demonstration account. Your account determines your role.");
+    }
+    private void showRooms(){shell("Welcome","Employee access",false,false);note(content,"Login successful. Available rooms will be added in stage 2.");}
+    private void showRequest(){showRooms();}
+    private void showBookings(){showRooms();}
 }
