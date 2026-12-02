@@ -134,6 +134,32 @@ public class MainActivity extends Activity {
         for(int i=0;i<found.size();i+=wide?2:1){if(wide){LinearLayout row=horizontal();weighted(row,roomCard(found.get(i)),8);if(i+1<found.size())weighted(row,roomCard(found.get(i+1)),0);else weighted(row,new View(this),0);add(content,row,10);}else add(content,roomCard(found.get(i)),10);}
     }
     private LinearLayout roomCard(String r){LinearLayout c=card();add(c,text(r,18,INK,true),6);status(c,"Available");add(c,button("Select room",1,()->{room=r;purpose="";go("request");}),0);return c;}
-    private void showRequest(){shell("Request a booking","Booking form will be added in stage 3",true,false);note(content,"Selected: "+room);}
-    private void showBookings(){shell("My bookings","Reservations will be added in stage 3",true,true);note(content,"This screen is under development.");}
+    // STAGE3_BEGIN
+    private void showRequest(){
+        shell("Request a booking","Employee • "+room,true,false);
+        heading(content,"1  Review room and time");LinearLayout c=card();add(c,text(room,20,INK,true),8);status(c,"Available");add(c,text(pretty(searchDay)+"\n"+interval(searchStart,searchEnd),16,INK,false),12);add(c,button("Change room or time",1,()->go("rooms")),0);add(content,c,20);
+        heading(content,"2  Enter your meeting purpose");label(content,"Purpose");EditText reason=field("e.g. Project meeting",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);reason.setText(purpose);reason.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){purpose=s.toString();}public void afterTextChanged(Editable e){}});add(content,reason,18);
+        heading(content,"3  Submit your request");note(content,"A manager will review your request. The room is not confirmed until approved. If it becomes unavailable, choose another room or time.");
+        TextView error=text("",14,RED,true);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);add(content,error,8);
+        add(content,button("Submit booking request",0,()->{
+            if(purpose.trim().isEmpty()){error.setText("Enter a meeting purpose.");reason.requestFocus();return;}
+            if(!available(room,searchDay,searchStart,searchEnd)){error.setText("This room is no longer available. Change the room or time.");return;}
+            for(Booking b:bookings)if(b.room.equals(room)&&b.day.equals(searchDay)&&b.status.equals("Pending")&&overlaps(b.start,b.end,searchStart,searchEnd)){error.setText("You already have an overlapping pending request for this room.");return;}
+            bookings.add(new Booking(room,searchDay,searchStart,searchEnd,purpose.trim(),"Pending"));purpose="";go("bookings");message("Request submitted","Your booking request is pending manager approval. Track it in My bookings.");
+        }),12);add(content,button("Back to available rooms",1,()->go("rooms")),10);add(content,text("Track the request in My bookings.",14,MUTED,false),0);
+    }
+    private void showBookings(){
+        shell("My bookings","Your personal reservations",true,true);
+        String[] groups={"Confirmed","Pending","Cancellation pending","Cancelled","Rejected"};
+        for(String group:groups){boolean first=true;for(Booking b:bookings){if(!b.status.equals(group))continue;if(first){heading(content,group.equals("Confirmed")?"Confirmed bookings":group.equals("Pending")?"Pending requests":group);first=false;}
+            LinearLayout c=card();add(c,text(b.room,20,INK,true),6);status(c,b.status);add(c,text(pretty(b.day)+" • "+interval(b.start,b.end)+"\n"+b.purpose,15,INK,false),12);
+            if(group.equals("Confirmed")){add(c,text("No longer need this room?",14,MUTED,false),8);add(c,button("Request cancellation",2,()->confirmCancellation(b)),8);add(c,text("Manager approval is required.",14,MUTED,false),0);}
+            else if(group.equals("Pending"))add(c,text("Waiting for manager approval.",14,MUTED,false),0);
+            else if(group.equals("Cancellation pending"))add(c,text("Your booking remains reserved until the manager approves cancellation.",14,MUTED,false),0);
+            add(content,c,16);
+        }}
+        if(bookings.isEmpty())note(content,"No bookings yet. Find an available room to get started.");
+        note(content,"Cancellation: review the reservation, then confirm or keep it. Your booking remains reserved until approval.");
+    }
+    private void confirmCancellation(Booking b){new AlertDialog.Builder(this).setTitle("Request cancellation?").setMessage(b.room+"\n"+pretty(b.day)+" • "+interval(b.start,b.end)+"\n\nYour reservation remains active until a manager approves the cancellation.").setNegativeButton("Keep booking",null).setPositiveButton("Send request",(d,w)->{b.status="Cancellation pending";render();message("Cancellation requested","Your cancellation is pending manager approval.");}).show();}
 }
