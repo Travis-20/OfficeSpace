@@ -1,6 +1,7 @@
 package com.example.officespace;
 
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
@@ -26,12 +27,21 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /** Employee UI prototype. Demo data only; no real authentication or server. */
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
     private static final int BLUE = Color.rgb(21,86,134), INK = Color.rgb(20,39,54), MUTED = Color.rgb(75,92,107), BG = Color.rgb(243,246,250), LINE = Color.rgb(204,215,225), WHITE = Color.WHITE, PALE = Color.rgb(230,240,248), RED = Color.rgb(155,40,50), GREEN = Color.rgb(28,99,68), AMBER = Color.rgb(123,78,12);
     private static final String[] ROOMS = {"Meeting Room 1","Meeting Room 2","Meeting Room 3","Meeting Room 4","Meeting Room 5","Seminar Room 1","Seminar Room 2"};
     private static final String SAMPLE_DAY = "2026-12-02";
     private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMM yyyy",Locale.ENGLISH);
     private LinearLayout root, content;
+    private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() {
+            if (screen.equals("request") || screen.equals("bookings")) {
+                go("rooms");
+            } else {
+                logout();
+            }
+        }
+    };
     private String screen = "login", day = SAMPLE_DAY, searchDay = SAMPLE_DAY, room = "", purpose = "";
     private int start = 540, end = 600, searchStart = 540, searchEnd = 600;
     private boolean searched = true;
@@ -44,6 +54,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
         getWindow().setStatusBarColor(WHITE); getWindow().setNavigationBarColor(WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         if(saved==null){bookings.add(new Booking("Meeting Room 2",SAMPLE_DAY,540,600,"Team meeting","Confirmed"));}
@@ -58,7 +69,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){
         super.onSaveInstanceState(b); b.putString("screen",screen);b.putString("day",day);b.putString("room",room);b.putString("purpose",purpose);b.putInt("start",start);b.putInt("end",end);b.putBoolean("searched",searched);b.putString("searchDay",searchDay);b.putInt("searchStart",searchStart);b.putInt("searchEnd",searchEnd);b.putSerializable("bookings",bookings);
     }
-    @Override public void onBackPressed(){ if(screen.equals("login")){super.onBackPressed();}else if(screen.equals("request")||screen.equals("bookings")){screen="rooms";render();}else{logout();} }
+
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int fill,int stroke,int radius){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(1),stroke);return g;}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -95,7 +106,7 @@ public class MainActivity extends Activity {
         if(nav){LinearLayout bottom=horizontal();bottom.setPadding(dp(12),dp(8),dp(12),dp(8));bottom.setBackgroundColor(WHITE);weighted(bottom,button("Rooms",screen.equals("rooms")?0:1,()->go("rooms")),8);weighted(bottom,button("My bookings",screen.equals("bookings")?0:1,()->go("bookings")),0);root.addView(bottom);}
         setContentView(root);root.requestFocus();root.requestApplyInsets();
     }
-    private void render(){switch(screen){case "rooms":showRooms();break;case "request":showRequest();break;case "bookings":showBookings();break;default:showLogin();}}
+    private void render(){backCallback.setEnabled(!screen.equals("login"));switch(screen){case "rooms":showRooms();break;case "request":showRequest();break;case "bookings":showBookings();break;default:showLogin();}}
     private void showLogin(){
         shell("OfficeSpace","Shared office space booking",false,false);
         TextView emblem=text("▦",48,BLUE,true);emblem.setGravity(Gravity.CENTER);add(content,emblem,12);
