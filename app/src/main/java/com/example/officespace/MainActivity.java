@@ -115,7 +115,8 @@ public class MainActivity extends ComponentActivity {
                 public void handleOnBackPressed() {
 
                     if (screen.equals("manager_create")
-                            || screen.equals("manager_manage")) {
+                            || screen.equals("manager_manage")
+                            || screen.equals("manager_requests")) {
 
                         go("manager_dashboard");
 
@@ -699,7 +700,8 @@ public class MainActivity extends ComponentActivity {
         boolean managerScreen =
                 screen.equals("manager_dashboard")
                         || screen.equals("manager_create")
-                        || screen.equals("manager_manage");
+                        || screen.equals("manager_manage")
+                        || screen.equals("manager_requests");
 
         // Prevent access to screens belonging to another role.
         if (!screen.equals("login")
@@ -735,6 +737,10 @@ public class MainActivity extends ComponentActivity {
 
             case "manager_manage":
                 showManagerManage();
+                break;
+
+            case "manager_requests":
+                showManagerRequests();
                 break;
 
             default:
@@ -1025,6 +1031,12 @@ public class MainActivity extends ComponentActivity {
                 "Manage bookings",
                 1,
                 () -> go("manager_manage")
+        ), 12);
+
+        add(content, button(
+                "Employee requests",
+                1,
+                () -> go("manager_requests")
         ), 12);
 
         note(
@@ -2241,6 +2253,334 @@ public class MainActivity extends ComponentActivity {
                             b.room + " has been released "
                                     + "for the selected reservation time."
                     );
+                })
+
+                .show();
+    }
+
+    // ==================================================
+    // M04 - MANAGER EMPLOYEE REQUESTS
+    // ==================================================
+
+    private void showManagerRequests() {
+
+        if (!isManager()) {
+
+            go("login");
+            return;
+        }
+
+        shell(
+                "Employee requests",
+                "Manager access",
+                true,
+                false
+        );
+
+        note(
+                content,
+                "Review employee booking and cancellation "
+                        + "requests. Approve or reject each request."
+        );
+
+        int bookingCount = 0;
+        int cancellationCount = 0;
+
+        for (Booking b : bookings) {
+
+            if ("Pending".equals(b.status)) {
+
+                bookingCount++;
+
+            } else if (
+                    "Cancellation pending".equals(b.status)) {
+
+                cancellationCount++;
+            }
+        }
+
+        // Display request summary.
+        LinearLayout summary = card();
+
+        add(summary, text(
+                "Booking requests: " + bookingCount,
+                16, BLUE, true), 8);
+
+        add(summary, text(
+                "Cancellation requests: " + cancellationCount,
+                16, AMBER, true), 0);
+
+        add(content, summary, 20);
+
+        // Display pending booking requests.
+        heading(content, "Pending booking requests");
+
+        if (bookingCount == 0) {
+
+            note(content, "No pending booking requests.");
+        }
+
+        for (Booking b : bookings) {
+
+            if (!"Pending".equals(b.status)) {
+                continue;
+            }
+
+            LinearLayout c = employeeRequestCard(b);
+
+            LinearLayout actions = horizontal();
+
+            weighted(
+                    actions,
+                    button(
+                            "Approve",
+                            0,
+                            () -> reviewEmployeeRequest(b, true)
+                    ),
+                    8
+            );
+
+            weighted(
+                    actions,
+                    button(
+                            "Reject",
+                            2,
+                            () -> reviewEmployeeRequest(b, false)
+                    ),
+                    0
+            );
+
+            add(c, actions, 0);
+
+            add(content, c, 16);
+        }
+
+        // Display pending cancellation requests.
+        heading(content, "Pending cancellation requests");
+
+        if (cancellationCount == 0) {
+
+            note(content, "No pending cancellation requests.");
+        }
+
+        for (Booking b : bookings) {
+
+            if (!"Cancellation pending".equals(b.status)) {
+                continue;
+            }
+
+            LinearLayout c = employeeRequestCard(b);
+
+            add(c, button(
+                    "Approve cancellation",
+                    0,
+                    () -> reviewEmployeeRequest(b, true)
+            ), 8);
+
+            add(c, button(
+                    "Reject cancellation",
+                    2,
+                    () -> reviewEmployeeRequest(b, false)
+            ), 0);
+
+            add(content, c, 16);
+        }
+
+        note(
+                content,
+                "Booking requests are checked for overlapping "
+                        + "reservations before approval. "
+                        + "Cancellation requests retain the room "
+                        + "until approved."
+        );
+
+        add(content, button(
+                "Back to dashboard",
+                1,
+                () -> go("manager_dashboard")
+        ), 0);
+    }
+
+    // Reusable card displaying employee request details.
+    private LinearLayout employeeRequestCard(Booking b) {
+
+        LinearLayout c = card();
+
+        add(c, text(
+                b.room,
+                20, INK, true), 8);
+
+        status(c, b.status);
+
+        add(c, text(
+                "Requested by: " + b.owner,
+                15, INK, false), 6);
+
+        add(c, text(
+                "Date: " + pretty(b.day),
+                15, INK, false), 6);
+
+        add(c, text(
+                "Time: " + interval(b.start, b.end),
+                15, INK, false), 6);
+
+        add(c, text(
+                "Purpose: " + b.purpose,
+                15, INK, false), 12);
+
+        if ("Pending".equals(b.status)
+                && !available(
+                b.room, b.day, b.start, b.end)) {
+
+            add(c, text(
+                    "Booking conflict: This room is currently "
+                            + "unavailable for the requested time.",
+                    14, RED, true), 12);
+        }
+
+        return c;
+    }
+
+    // Approve or reject an employee request.
+    private void reviewEmployeeRequest(
+            Booking b, boolean approve) {
+
+        if (!isManager()
+                || !screen.equals("manager_requests")
+                || !bookings.contains(b)) {
+
+            return;
+        }
+
+        boolean bookingRequest =
+                "Pending".equals(b.status);
+
+        boolean cancellationRequest =
+                "Cancellation pending".equals(b.status);
+
+        if (!bookingRequest && !cancellationRequest) {
+
+            return;
+        }
+
+        // Prevent overlapping confirmed bookings.
+        if (approve && bookingRequest
+                && !available(
+                b.room, b.day, b.start, b.end)) {
+
+            message(
+                    "Booking conflict",
+                    "This room is no longer available for "
+                            + "the requested time. "
+                            + "You cannot approve this request."
+            );
+
+            return;
+        }
+
+        String action = approve ? "Approve" : "Reject";
+
+        String requestType = bookingRequest
+                ? "booking request"
+                : "cancellation request";
+
+        String originalStatus = b.status;
+
+        new AlertDialog.Builder(this)
+
+                .setTitle(action + " " + requestType + "?")
+
+                .setMessage(
+                        b.room + "\n"
+                                + pretty(b.day) + "\n"
+                                + interval(b.start, b.end)
+                                + "\n\nRequested by: " + b.owner
+                                + "\nPurpose: " + b.purpose
+                )
+
+                .setNegativeButton("Go back", null)
+
+                .setPositiveButton(action, (d, w) -> {
+
+                    // Recheck role and request status.
+                    if (!isManager()
+                            || !screen.equals("manager_requests")
+                            || !bookings.contains(b)
+                            || !originalStatus.equals(b.status)) {
+
+                        return;
+                    }
+
+                    String resultTitle;
+                    String resultMessage;
+
+                    if (bookingRequest) {
+
+                        if (approve) {
+
+                            // Recheck availability before approval.
+                            if (!available(
+                                    b.room,
+                                    b.day,
+                                    b.start,
+                                    b.end)) {
+
+                                message(
+                                        "Booking conflict",
+                                        "The requested room "
+                                                + "is no longer available."
+                                );
+
+                                return;
+                            }
+
+                            b.status = "Confirmed";
+
+                            resultTitle = "Booking approved";
+
+                            resultMessage =
+                                    b.room + " has been confirmed for "
+                                            + b.owner + ".";
+
+                        } else {
+
+                            b.status = "Rejected";
+
+                            resultTitle = "Booking rejected";
+
+                            resultMessage =
+                                    "The booking request from "
+                                            + b.owner
+                                            + " has been rejected.";
+                        }
+
+                    } else {
+
+                        if (approve) {
+
+                            b.status = "Cancelled";
+
+                            resultTitle = "Cancellation approved";
+
+                            resultMessage =
+                                    b.room + " has been released "
+                                            + "for other users.";
+
+                        } else {
+
+                            b.status = "Confirmed";
+
+                            resultTitle = "Cancellation rejected";
+
+                            resultMessage =
+                                    "The original reservation "
+                                            + "remains confirmed.";
+                        }
+                    }
+
+                    render();
+
+                    message(resultTitle, resultMessage);
                 })
 
                 .show();
