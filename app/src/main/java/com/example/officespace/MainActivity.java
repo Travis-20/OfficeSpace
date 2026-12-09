@@ -114,7 +114,8 @@ public class MainActivity extends ComponentActivity {
                 @Override
                 public void handleOnBackPressed() {
 
-                    if (screen.equals("manager_create")) {
+                    if (screen.equals("manager_create")
+                            || screen.equals("manager_manage")) {
 
                         go("manager_dashboard");
 
@@ -697,7 +698,8 @@ public class MainActivity extends ComponentActivity {
 
         boolean managerScreen =
                 screen.equals("manager_dashboard")
-                        || screen.equals("manager_create");
+                        || screen.equals("manager_create")
+                        || screen.equals("manager_manage");
 
         // Prevent access to screens belonging to another role.
         if (!screen.equals("login")
@@ -729,6 +731,10 @@ public class MainActivity extends ComponentActivity {
 
             case "manager_create":
                 showManagerCreate();
+                break;
+
+            case "manager_manage":
+                showManagerManage();
                 break;
 
             default:
@@ -1015,6 +1021,11 @@ public class MainActivity extends ComponentActivity {
         );
 
         heading(content, "Welcome, " + session.username);
+        add(content, button(
+                "Manage bookings",
+                1,
+                () -> go("manager_manage")
+        ), 12);
 
         note(
                 content,
@@ -2035,6 +2046,200 @@ public class MainActivity extends ComponentActivity {
                     message(
                             "Cancellation requested",
                             "Your cancellation is pending manager approval."
+                    );
+                })
+
+                .show();
+    }
+
+    // ==================================================
+    // M03 - MANAGER MANAGE BOOKINGS
+    // ==================================================
+
+    private void showManagerManage() {
+
+        if (!isManager()) {
+
+            go("login");
+            return;
+        }
+
+        shell(
+                "Manage bookings",
+                "Manager access",
+                true,
+                false
+        );
+
+        heading(content, "Existing reservations");
+
+        note(
+                content,
+                "View existing reservations and cancel bookings "
+                        + "that are no longer required."
+        );
+
+        int activeCount = 0;
+        int cancelledCount = 0;
+
+        for (Booking b : bookings) {
+
+            if ("Confirmed".equals(b.status)
+                    || "Cancellation pending".equals(b.status)) {
+
+                activeCount++;
+
+            } else if ("Cancelled".equals(b.status)) {
+
+                cancelledCount++;
+            }
+        }
+
+        LinearLayout summary = card();
+
+        add(summary, text(
+                "Active reservations: " + activeCount,
+                16, GREEN, true), 8);
+
+        add(summary, text(
+                "Cancelled reservations: " + cancelledCount,
+                16, MUTED, true), 0);
+
+        add(content, summary, 20);
+
+        String[] groups = {
+                "Confirmed",
+                "Cancellation pending",
+                "Cancelled"
+        };
+
+        for (String group : groups) {
+
+            boolean first = true;
+
+            for (Booking b : bookings) {
+
+                if (!group.equals(b.status)) {
+                    continue;
+                }
+
+                if (first) {
+
+                    heading(content, group.equals("Confirmed")
+                            ? "Confirmed bookings"
+                            : group.equals("Cancelled")
+                            ? "Cancelled bookings"
+                            : "Cancellation pending");
+
+                    first = false;
+                }
+
+                LinearLayout c = card();
+
+                add(c, text(b.room, 20, INK, true), 8);
+
+                status(c, b.status);
+
+                add(c, text(
+                        "Date: " + pretty(b.day),
+                        15, INK, false), 6);
+
+                add(c, text(
+                        "Time: " + interval(b.start, b.end),
+                        15, INK, false), 6);
+
+                add(c, text(
+                        "Booked for: " + b.owner,
+                        15, INK, false), 6);
+
+                add(c, text(
+                        "Purpose: " + b.purpose,
+                        15, INK, false), 12);
+
+                if ("Confirmed".equals(b.status)
+                        || "Cancellation pending".equals(b.status)) {
+
+                    add(c, button(
+                            "Cancel booking",
+                            2,
+                            () -> cancelManagerBooking(b)
+                    ), 0);
+
+                } else {
+
+                    add(c, text(
+                            "This reservation has been cancelled.",
+                            14, MUTED, false), 0);
+                }
+
+                add(content, c, 16);
+            }
+        }
+
+        if (activeCount == 0) {
+
+            note(content, "There are no active reservations.");
+        }
+
+        note(
+                content,
+                "Cancelled reservations release the room "
+                        + "for other users."
+        );
+
+        add(content, button(
+                "Back to dashboard",
+                1,
+                () -> go("manager_dashboard")
+        ), 0);
+    }
+
+    private void cancelManagerBooking(Booking b) {
+
+        if (!isManager()
+                || !screen.equals("manager_manage")
+                || !bookings.contains(b)
+                || !("Confirmed".equals(b.status)
+                || "Cancellation pending".equals(b.status))) {
+
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+
+                .setTitle("Cancel booking?")
+
+                .setMessage(
+                        b.room + "\n"
+                                + pretty(b.day) + "\n"
+                                + interval(b.start, b.end)
+                                + "\n\nBooked for: " + b.owner
+                                + "\nPurpose: " + b.purpose
+                                + "\n\nCancelling this reservation "
+                                + "will release the room for other users."
+                )
+
+                .setNegativeButton("Keep booking", null)
+
+                .setPositiveButton("Cancel booking", (d, w) -> {
+
+                    if (!isManager()
+                            || !screen.equals("manager_manage")
+                            || !bookings.contains(b)
+                            || !("Confirmed".equals(b.status)
+                            || "Cancellation pending".equals(b.status))) {
+
+                        return;
+                    }
+
+                    b.status = "Cancelled";
+
+                    render();
+
+                    message(
+                            "Booking cancelled",
+                            b.room + " has been released "
+                                    + "for the selected reservation time."
                     );
                 })
 
