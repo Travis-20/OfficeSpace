@@ -2,6 +2,9 @@ package com.example.officespace;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
+
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
@@ -20,131 +23,761 @@ import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.*;
+
 import java.io.Serializable;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Locale;
 
-/** Employee UI prototype. Demo data only; no real authentication or server. */
+/** OfficeSpace UI with coursework API login and temporary booking data. */
 public class MainActivity extends ComponentActivity {
-    private static final int BLUE = Color.rgb(21,86,134), INK = Color.rgb(20,39,54), MUTED = Color.rgb(75,92,107), BG = Color.rgb(243,246,250), LINE = Color.rgb(204,215,225), WHITE = Color.WHITE, PALE = Color.rgb(230,240,248), RED = Color.rgb(155,40,50), GREEN = Color.rgb(28,99,68), AMBER = Color.rgb(123,78,12);
-    private static final String[] ROOMS = {"Meeting Room 1","Meeting Room 2","Meeting Room 3","Meeting Room 4","Meeting Room 5","Seminar Room 1","Seminar Room 2"};
-    private static final String SAMPLE_DAY = "2026-12-02";
-    private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMM yyyy",Locale.ENGLISH);
-    private LinearLayout root, content;
-    private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
-        @Override public void handleOnBackPressed() {
-            if (screen.equals("request") || screen.equals("bookings")) {
-                go("rooms");
-            } else {
-                logout();
-            }
-        }
+
+    private static final int BLUE = Color.rgb(21, 86, 134);
+    private static final int INK = Color.rgb(20, 39, 54);
+    private static final int MUTED = Color.rgb(75, 92, 107);
+    private static final int BG = Color.rgb(243, 246, 250);
+    private static final int LINE = Color.rgb(204, 215, 225);
+    private static final int WHITE = Color.WHITE;
+    private static final int PALE = Color.rgb(230, 240, 248);
+    private static final int RED = Color.rgb(155, 40, 50);
+    private static final int GREEN = Color.rgb(28, 99, 68);
+    private static final int AMBER = Color.rgb(123, 78, 12);
+
+    private static final String[] ROOMS = {
+            "Meeting Room 1",
+            "Meeting Room 2",
+            "Meeting Room 3",
+            "Meeting Room 4",
+            "Meeting Room 5",
+            "Seminar Room 1",
+            "Seminar Room 2"
     };
-    private String screen = "login", day = SAMPLE_DAY, searchDay = SAMPLE_DAY, room = "", purpose = "";
-    private int start = 540, end = 600, searchStart = 540, searchEnd = 600;
-    private boolean searched = true;
-    private final ArrayList<Booking> bookings = new ArrayList<>();
-    private static class Booking implements Serializable {
-        private static final long serialVersionUID = 1L;
-        String room, day, purpose, status; int start, end;
-        Booking(String r,String d,int s,int e,String p,String st){ room=r;day=d;start=s;end=e;purpose=p;status=st; }
-    }
-    @Override public void onCreate(Bundle saved) {
-        setTheme(android.R.style.Theme_Material_Light_NoActionBar);
-        super.onCreate(saved);
-        getOnBackPressedDispatcher().addCallback(this, backCallback);
-        getWindow().setStatusBarColor(WHITE); getWindow().setNavigationBarColor(WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
-        if(saved==null){bookings.add(new Booking("Meeting Room 2",SAMPLE_DAY,540,600,"Team meeting","Confirmed"));}
-        else {
-            screen=saved.getString("screen","login"); day=saved.getString("day",SAMPLE_DAY); room=saved.getString("room",""); purpose=saved.getString("purpose","");
-            start=saved.getInt("start",540); end=saved.getInt("end",600); searched=saved.getBoolean("searched",true);
-            searchDay=saved.getString("searchDay",SAMPLE_DAY); searchStart=saved.getInt("searchStart",540); searchEnd=saved.getInt("searchEnd",600);
-            Object stored=saved.getSerializable("bookings"); if(stored instanceof ArrayList<?>) for(Object b:(ArrayList<?>)stored) if(b instanceof Booking) bookings.add((Booking)b);
-        }
-        render();
-    }
-    @Override protected void onSaveInstanceState(Bundle b){
-        super.onSaveInstanceState(b); b.putString("screen",screen);b.putString("day",day);b.putString("room",room);b.putString("purpose",purpose);b.putInt("start",start);b.putInt("end",end);b.putBoolean("searched",searched);b.putString("searchDay",searchDay);b.putInt("searchStart",searchStart);b.putInt("searchEnd",searchEnd);b.putSerializable("bookings",bookings);
+
+    private static final String SAMPLE_DAY = "2026-12-02";
+
+    private final DateTimeFormatter dateFormat =
+            DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
+
+    private LinearLayout root, content;
+
+    // Retain the session during configuration changes.
+    public static class SessionState extends ViewModel {
+        private String role = "";
+        private String username = "";
     }
 
-    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private GradientDrawable shape(int fill,int stroke,int radius){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(1),stroke);return g;}
-    private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
-    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
-    private void add(LinearLayout p,View v,int bottom){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(bottom);p.addView(v,lp);}
-    private void weighted(LinearLayout p,View v,int right){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(right);p.addView(v,lp);}
-    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(dp(3),1);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
-    private void heading(LinearLayout p,String s){add(p,text(s,20,INK,true),10);}
-    private void label(LinearLayout p,String s){add(p,text(s,14,INK,true),5);}
-    private Button button(String s,int style,Runnable action){Button b=new Button(this);b.setText(s);b.setTextSize(15);b.setAllCaps(false);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setGravity(Gravity.CENTER);b.setTextColor(style==0?WHITE:style==2?RED:BLUE);b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22000000),shape(style==0?BLUE:WHITE,style==0?0:style==2?RED:BLUE,12),null));b.setOnClickListener(v->action.run());return b;}
-    private EditText field(String hint,int type){EditText e=new EditText(this);e.setHint(hint);e.setHintTextColor(MUTED);e.setTextColor(INK);e.setTextSize(16);e.setInputType(type);e.setPadding(dp(14),dp(12),dp(14),dp(12));e.setMinHeight(dp(52));e.setBackground(shape(WHITE,LINE,12));return e;}
-    private LinearLayout card(){LinearLayout l=vertical();l.setPadding(dp(15),dp(14),dp(15),dp(14));l.setBackground(shape(WHITE,LINE,14));return l;}
-    private void note(LinearLayout p,String s){TextView t=text(s,14,INK,false);t.setPadding(dp(14),dp(12),dp(14),dp(12));t.setBackground(shape(PALE,0,12));add(p,t,16);}
-    private void status(LinearLayout p,String s){int color=s.equals("Confirmed")||s.equals("Available")?GREEN:s.equals("Cancelled")||s.equals("Rejected")?RED:AMBER;TextView t=text(s,14,color,true);t.setPadding(dp(10),dp(5),dp(10),dp(5));t.setBackground(shape(color==GREEN?0xffe2f3ea:color==RED?0xfffce9eb:0xfffff0d5,0,10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.bottomMargin=dp(8);p.addView(t,lp);}
-    private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
-    private void go(String s){hideKeyboard();screen=s;render();}
-    private void logout(){purpose="";room="";go("login");}
-    private void message(String title,String detail){new AlertDialog.Builder(this).setTitle(title).setMessage(detail).setPositiveButton("OK",null).show();}
-    /** Scrollable, width-limited body adapts to narrow portrait and wide landscape. */
-    private void shell(String title,String subtitle,boolean back,boolean nav){
-        root=vertical();root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
-        if(Build.VERSION.SDK_INT>=30) getWindow().setDecorFitsSystemWindows(false);
-        if(Build.VERSION.SDK_INT>=30) root.setOnApplyWindowInsetsListener((v,insets)->{
-            if(Build.VERSION.SDK_INT>=30){android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(i.left,i.top,i.right,i.bottom);}
-            else{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());}return insets;
-        });
-        LinearLayout header=vertical();header.setBackgroundColor(WHITE);header.setPadding(dp(20),dp(8),dp(20),dp(12));
-        LinearLayout top=horizontal();TextView brand=text(back?"‹ Back":"OfficeSpace",15,BLUE,true);if(back){brand.setMinHeight(dp(48));brand.setGravity(Gravity.CENTER_VERTICAL);brand.setOnClickListener(v->go("rooms"));brand.setContentDescription("Back to available rooms");}weighted(top,brand,8);
-        if(!screen.equals("login")&&!back){Button out=button("Log out",1,this::logout);top.addView(out,new LinearLayout.LayoutParams(-2,-2));}add(header,top,4);add(header,text(title,26,INK,true),3);add(header,text(subtitle,14,MUTED,false),0);root.addView(header);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout outer=vertical();outer.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);scroll.addView(outer,new ScrollView.LayoutParams(-1,-2));
-        content=vertical();content.setPadding(dp(20),dp(20),dp(20),dp(24));outer.addView(content,new LinearLayout.LayoutParams(-1,-2));
-        outer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int width=Math.min(r-l,dp(720));if(width>0 && content.getParent()==outer && content.getLayoutParams().width!=width){content.getLayoutParams().width=width;content.requestLayout();}});
-        if(nav){LinearLayout bottom=horizontal();bottom.setPadding(dp(12),dp(8),dp(12),dp(8));bottom.setBackgroundColor(WHITE);weighted(bottom,button("Rooms",screen.equals("rooms")?0:1,()->go("rooms")),8);weighted(bottom,button("My bookings",screen.equals("bookings")?0:1,()->go("bookings")),0);root.addView(bottom);}
-        setContentView(root);root.requestFocus();root.requestApplyInsets();
+    private SessionState session;
+
+    private String screen = "login";
+    private String day = SAMPLE_DAY;
+    private String searchDay = SAMPLE_DAY;
+    private String room = "";
+    private String purpose = "";
+
+    private int start = 540;
+    private int end = 600;
+    private int searchStart = 540;
+    private int searchEnd = 600;
+
+    private boolean searched = true;
+
+    private final ArrayList<Booking> bookings = new ArrayList<>();
+
+    private static class Booking implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+
+        String room, day, purpose, status, owner;
+        int start, end;
+
+        Booking(String r, String d, int s, int e,
+                String p, String st, String owner) {
+
+            room = r;
+            day = d;
+            start = s;
+            end = e;
+            purpose = p;
+            status = st;
+            this.owner = owner;
+        }
     }
-    private void render(){backCallback.setEnabled(!screen.equals("login"));switch(screen){case "rooms":showRooms();break;case "request":showRequest();break;case "bookings":showBookings();break;default:showLogin();}}
-    private void showLogin(){
-        shell("OfficeSpace","Shared office space booking",false,false);
-        TextView emblem=text("▦",48,BLUE,true);emblem.setGravity(Gravity.CENTER);add(content,emblem,12);
-        TextView welcome=text("Welcome back",25,INK,true);welcome.setGravity(Gravity.CENTER);add(content,welcome,5);
-        TextView intro=text("Sign in using your assigned account.",15,MUTED,false);intro.setGravity(Gravity.CENTER);add(content,intro,24);
-        label(content,"Username");EditText user=field("Enter username",InputType.TYPE_CLASS_TEXT);add(content,user,16);
-        label(content,"Password");EditText pass=field("Enter password",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);add(content,pass,8);
-        TextView error=text("",14,RED,true);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);add(content,error,10);
+
+    private final OnBackPressedCallback backCallback =
+            new OnBackPressedCallback(false) {
+
+                @Override
+                public void handleOnBackPressed() {
+
+                    if (screen.equals("request")
+                            || screen.equals("bookings")) {
+
+                        go("rooms");
+
+                    } else {
+                        logout();
+                    }
+                }
+            };
+
+    @Override
+    public void onCreate(Bundle saved) {
+
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar);
+
+        super.onCreate(saved);
+
+        session = new ViewModelProvider(this)
+                .get(SessionState.class);
+
+        getOnBackPressedDispatcher()
+                .addCallback(this, backCallback);
+
+        getWindow().setStatusBarColor(WHITE);
+        getWindow().setNavigationBarColor(WHITE);
+
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                        | (Build.VERSION.SDK_INT >= 26
+                        ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)
+        );
+
+        if (saved == null) {
+
+            bookings.add(new Booking(
+                    "Meeting Room 2",
+                    SAMPLE_DAY,
+                    540,
+                    600,
+                    "Team meeting",
+                    "Confirmed",
+                    "employee"
+            ));
+
+        } else {
+
+            screen = saved.getString("screen", "login");
+            day = saved.getString("day", SAMPLE_DAY);
+            room = saved.getString("room", "");
+            purpose = saved.getString("purpose", "");
+
+            start = saved.getInt("start", 540);
+            end = saved.getInt("end", 600);
+
+            searched = saved.getBoolean("searched", true);
+
+            searchDay = saved.getString("searchDay", SAMPLE_DAY);
+            searchStart = saved.getInt("searchStart", 540);
+            searchEnd = saved.getInt("searchEnd", 600);
+
+            Object stored = saved.getSerializable("bookings");
+
+            if (stored instanceof ArrayList<?>) {
+
+                for (Object b : (ArrayList<?>) stored) {
+
+                    if (b instanceof Booking) {
+                        bookings.add((Booking) b);
+                    }
+                }
+            }
+        }
+
+        render();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+
+        super.onSaveInstanceState(b);
+
+        b.putString("screen", screen);
+        b.putString("day", day);
+        b.putString("room", room);
+        b.putString("purpose", purpose);
+
+        b.putInt("start", start);
+        b.putInt("end", end);
+
+        b.putBoolean("searched", searched);
+
+        b.putString("searchDay", searchDay);
+        b.putInt("searchStart", searchStart);
+        b.putInt("searchEnd", searchEnd);
+
+        b.putSerializable("bookings", bookings);
+    }
+
+    // ==================================================
+    // REUSABLE UI COMPONENTS
+    // ==================================================
+
+    private int dp(float n) {
+
+        return Math.round(
+                n * getResources()
+                        .getDisplayMetrics().density
+        );
+    }
+
+    private GradientDrawable shape(
+            int fill, int stroke, int radius) {
+
+        GradientDrawable g = new GradientDrawable();
+
+        g.setColor(fill);
+        g.setCornerRadius(dp(radius));
+
+        if (stroke != 0) {
+            g.setStroke(dp(1), stroke);
+        }
+
+        return g;
+    }
+
+    private LinearLayout vertical() {
+
+        LinearLayout l = new LinearLayout(this);
+
+        l.setOrientation(LinearLayout.VERTICAL);
+
+        return l;
+    }
+
+    private LinearLayout horizontal() {
+
+        LinearLayout l = new LinearLayout(this);
+
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+
+        return l;
+    }
+
+    private void add(LinearLayout p, View v, int bottom) {
+
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(-1, -2);
+
+        lp.bottomMargin = dp(bottom);
+
+        p.addView(v, lp);
+    }
+
+    private void weighted(
+            LinearLayout p, View v, int right) {
+
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(0, -2, 1);
+
+        lp.rightMargin = dp(right);
+
+        p.addView(v, lp);
+    }
+
+    private TextView text(
+            String s, int size, int color, boolean bold) {
+
+        TextView t = new TextView(this);
+
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setLineSpacing(dp(3), 1);
+
+        if (bold) {
+            t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+
+        return t;
+    }
+
+    private void heading(LinearLayout p, String s) {
+
+        add(p, text(s, 20, INK, true), 10);
+    }
+
+    private void label(LinearLayout p, String s) {
+
+        add(p, text(s, 14, INK, true), 5);
+    }
+
+    private Button button(
+            String s, int style, Runnable action) {
+
+        Button b = new Button(this);
+
+        b.setText(s);
+        b.setTextSize(15);
+        b.setAllCaps(false);
+
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        b.setMinHeight(dp(50));
+        b.setMinimumHeight(dp(50));
+
+        b.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        b.setGravity(Gravity.CENTER);
+
+        b.setTextColor(
+                style == 0 ? WHITE
+                        : style == 2 ? RED : BLUE
+        );
+
+        b.setBackground(
+                new android.graphics.drawable.RippleDrawable(
+                        ColorStateList.valueOf(0x22000000),
+                        shape(
+                                style == 0 ? BLUE : WHITE,
+                                style == 0 ? 0
+                                        : style == 2 ? RED : BLUE,
+                                12
+                        ),
+                        null
+                )
+        );
+
+        b.setOnClickListener(v -> action.run());
+
+        return b;
+    }
+
+    private EditText field(String hint, int type) {
+
+        EditText e = new EditText(this);
+
+        e.setHint(hint);
+        e.setHintTextColor(MUTED);
+        e.setTextColor(INK);
+        e.setTextSize(16);
+        e.setInputType(type);
+
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        e.setMinHeight(dp(52));
+
+        e.setBackground(shape(WHITE, LINE, 12));
+
+        return e;
+    }
+
+    private LinearLayout card() {
+
+        LinearLayout l = vertical();
+
+        l.setPadding(dp(15), dp(14), dp(15), dp(14));
+
+        l.setBackground(shape(WHITE, LINE, 14));
+
+        return l;
+    }
+
+    private void note(LinearLayout p, String s) {
+
+        TextView t = text(s, 14, INK, false);
+
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        t.setBackground(shape(PALE, 0, 12));
+
+        add(p, t, 16);
+    }
+
+    private void status(LinearLayout p, String s) {
+
+        int color =
+                s.equals("Confirmed") || s.equals("Available")
+                        ? GREEN
+                        : s.equals("Cancelled") || s.equals("Rejected")
+                        ? RED : AMBER;
+
+        TextView t = text(s, 14, color, true);
+
+        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+
+        t.setBackground(shape(
+                color == GREEN ? 0xffe2f3ea
+                        : color == RED ? 0xfffce9eb : 0xfffff0d5,
+                0,
+                10
+        ));
+
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(-2, -2);
+
+        lp.bottomMargin = dp(8);
+
+        p.addView(t, lp);
+    }
+
+    private void hideKeyboard() {
+
+        View v = getCurrentFocus();
+
+        if (v != null) {
+
+            ((InputMethodManager)
+                    getSystemService(Context.INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(
+                            v.getWindowToken(), 0);
+
+            v.clearFocus();
+        }
+    }
+
+    // ==================================================
+    // NAVIGATION AND SESSION MANAGEMENT
+    // ==================================================
+
+    private void go(String s) {
+
+        hideKeyboard();
+
+        screen = s;
+
+        render();
+    }
+
+    private void logout() {
+
+        session.role = "";
+        session.username = "";
+
+        purpose = "";
+        room = "";
+
+        day = searchDay = SAMPLE_DAY;
+        start = searchStart = 540;
+        end = searchEnd = 600;
+
+        searched = true;
+
+        go("login");
+    }
+
+    private void message(String title, String detail) {
+
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(detail)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void shell(
+            String title, String subtitle,
+            boolean back, boolean nav) {
+
+        root = vertical();
+
+        root.setBackgroundColor(BG);
+        root.setFocusableInTouchMode(true);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+
+            getWindow().setDecorFitsSystemWindows(false);
+
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+
+                if (Build.VERSION.SDK_INT >= 30) {
+
+                    android.graphics.Insets i = insets.getInsets(
+                            WindowInsets.Type.systemBars()
+                                    | WindowInsets.Type.displayCutout()
+                                    | WindowInsets.Type.ime()
+                    );
+
+                    v.setPadding(
+                            i.left, i.top, i.right, i.bottom
+                    );
+
+                } else {
+
+                    v.setPadding(
+                            insets.getSystemWindowInsetLeft(),
+                            insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetRight(),
+                            insets.getSystemWindowInsetBottom()
+                    );
+                }
+
+                return insets;
+            });
+        }
+
+        LinearLayout header = vertical();
+
+        header.setBackgroundColor(WHITE);
+        header.setPadding(dp(20), dp(8), dp(20), dp(12));
+
+        LinearLayout top = horizontal();
+
+        TextView brand = text(
+                back ? "‹ Back" : "OfficeSpace",
+                15,
+                BLUE,
+                true
+        );
+
+        if (back) {
+
+            brand.setMinHeight(dp(48));
+            brand.setGravity(Gravity.CENTER_VERTICAL);
+
+            brand.setOnClickListener(v -> go("rooms"));
+
+            brand.setContentDescription(
+                    "Back to available rooms"
+            );
+        }
+
+        weighted(top, brand, 8);
+
+        if (!screen.equals("login") && !back) {
+
+            Button out = button("Log out", 1, this::logout);
+
+            top.addView(
+                    out,
+                    new LinearLayout.LayoutParams(-2, -2)
+            );
+        }
+
+        add(header, top, 4);
+        add(header, text(title, 26, INK, true), 3);
+        add(header, text(subtitle, 14, MUTED, false), 0);
+
+        root.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+
+        root.addView(
+                scroll,
+                new LinearLayout.LayoutParams(-1, 0, 1)
+        );
+
+        LinearLayout outer = vertical();
+
+        outer.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+
+        scroll.addView(
+                outer,
+                new ScrollView.LayoutParams(-1, -2)
+        );
+
+        content = vertical();
+
+        content.setPadding(dp(20), dp(20), dp(20), dp(24));
+
+        outer.addView(
+                content,
+                new LinearLayout.LayoutParams(-1, -2)
+        );
+
+        outer.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+
+                    int width = Math.min(r - l, dp(720));
+
+                    if (width > 0
+                            && content.getParent() == outer
+                            && content.getLayoutParams().width != width) {
+
+                        content.getLayoutParams().width = width;
+
+                        content.requestLayout();
+                    }
+                }
+        );
+
+        if (nav) {
+
+            LinearLayout bottom = horizontal();
+
+            bottom.setPadding(dp(12), dp(8), dp(12), dp(8));
+            bottom.setBackgroundColor(WHITE);
+
+            weighted(
+                    bottom,
+                    button(
+                            "Rooms",
+                            screen.equals("rooms") ? 0 : 1,
+                            () -> go("rooms")
+                    ),
+                    8
+            );
+
+            weighted(
+                    bottom,
+                    button(
+                            "My bookings",
+                            screen.equals("bookings") ? 0 : 1,
+                            () -> go("bookings")
+                    ),
+                    0
+            );
+
+            root.addView(bottom);
+        }
+
+        setContentView(root);
+
+        root.requestFocus();
+        root.requestApplyInsets();
+    }
+
+    private void render() {
+
+        boolean employeeScreen =
+                screen.equals("rooms")
+                        || screen.equals("request")
+                        || screen.equals("bookings");
+
+        boolean managerScreen =
+                screen.equals("manager_dashboard");
+
+        // Restrict screens according to the authenticated role.
+        if (!screen.equals("login")
+                && !("employee".equals(session.role) && employeeScreen)
+                && !("manager".equals(session.role) && managerScreen)) {
+
+            screen = "login";
+        }
+
+        backCallback.setEnabled(!screen.equals("login"));
+
+        switch (screen) {
+
+            case "rooms":
+                showRooms();
+                break;
+
+            case "request":
+                showRequest();
+                break;
+
+            case "bookings":
+                showBookings();
+                break;
+
+            case "manager_dashboard":
+                showManagerDashboard();
+                break;
+
+            default:
+                showLogin();
+        }
+    }
+
+    // ==================================================
+    // LOGIN AND API AUTHENTICATION
+    // ==================================================
+
+    private void showLogin() {
+
+        shell(
+                "OfficeSpace",
+                "Shared office space booking",
+                false,
+                false
+        );
+
+        TextView emblem = text("▦", 48, BLUE, true);
+
+        emblem.setGravity(Gravity.CENTER);
+
+        add(content, emblem, 12);
+
+        TextView welcome = text(
+                "Welcome back", 25, INK, true);
+
+        welcome.setGravity(Gravity.CENTER);
+
+        add(content, welcome, 5);
+
+        TextView intro = text(
+                "Sign in using your assigned account.",
+                15, MUTED, false);
+
+        intro.setGravity(Gravity.CENTER);
+
+        add(content, intro, 24);
+
+        label(content, "Username");
+
+        EditText user = field(
+                "Enter username",
+                InputType.TYPE_CLASS_TEXT
+        );
+
+        add(content, user, 16);
+
+        label(content, "Password");
+
+        EditText pass = field(
+                "Enter password",
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_VARIATION_PASSWORD
+        );
+
+        add(content, pass, 8);
+
+        TextView error = text("", 14, RED, true);
+
+        error.setAccessibilityLiveRegion(
+                View.ACCESSIBILITY_LIVE_REGION_POLITE
+        );
+
+        add(content, error, 10);
+
         add(content, button("Log in", 0, () -> {
 
             if (!user.isEnabled()) {
                 return;
             }
 
-            String username = user.getText().toString().trim();
-            String password = pass.getText().toString();
+            String username =
+                    user.getText().toString().trim();
+
+            String password =
+                    pass.getText().toString();
 
             if (username.isEmpty() || password.isEmpty()) {
-                error.setText("Please enter username and password.");
+
+                error.setText(
+                        "Please enter username and password."
+                );
+
                 return;
             }
 
             error.setText("Signing in...");
+
             user.setEnabled(false);
             pass.setEnabled(false);
 
+            // Perform API operations on a background thread.
             new Thread(() -> {
 
                 try {
-                    ApiService apiService =
-                            new ApiService(BuildConfig.COURSEWORK_STUDENT_ID);
+
+                    ApiService apiService = new ApiService(
+                            BuildConfig.COURSEWORK_STUDENT_ID
+                    );
 
                     String role = apiService.authenticate(
-                            username, password);
+                            username, password
+                    );
 
                     runOnUiThread(() -> {
 
-                        if (isDestroyed() || !user.isAttachedToWindow()) {
+                        if (isDestroyed()
+                                || !user.isAttachedToWindow()) {
+
                             return;
                         }
 
@@ -152,17 +785,30 @@ public class MainActivity extends ComponentActivity {
                         pass.setEnabled(true);
 
                         if ("employee".equals(role)) {
+
+                            session.role = role;
+                            session.username = username;
+
                             error.setText("");
                             pass.setText("");
+
                             go("rooms");
 
                         } else if ("manager".equals(role)) {
+
+                            session.role = role;
+                            session.username = username;
+
+                            error.setText("");
                             pass.setText("");
-                            error.setText("Manager verified. Dashboard pending.");
+
+                            go("manager_dashboard");
 
                         } else {
+
                             error.setText(
-                                    "Incorrect username or password.");
+                                    "Incorrect username or password."
+                            );
                         }
                     });
 
@@ -170,7 +816,9 @@ public class MainActivity extends ComponentActivity {
 
                     runOnUiThread(() -> {
 
-                        if (isDestroyed() || !user.isAttachedToWindow()) {
+                        if (isDestroyed()
+                                || !user.isAttachedToWindow()) {
+
                             return;
                         }
 
@@ -178,68 +826,828 @@ public class MainActivity extends ComponentActivity {
                         pass.setEnabled(true);
 
                         error.setText(
-                                "Login failed. Check VPN or API settings.");
+                                "Login failed. Check VPN or API settings."
+                        );
                     });
                 }
 
             }).start();
 
         }), 12);
-        note(content, "Sign in with your assigned Manager or Employee account.");
+
+        note(
+                content,
+                "Sign in with your assigned Manager or Employee account."
+        );
     }
-    // STAGE2_BEGIN
-    private String pretty(String d){return LocalDate.parse(d).format(dateFormat);}
-    private String clock(int t){return String.format(Locale.ENGLISH,"%02d:%02d",t/60,t%60);}
-    private String interval(int s,int e){return clock(s)+"–"+clock(e);}
-    private boolean overlaps(int a,int b,int c,int d){return a<d&&c<b;}
-    private boolean available(String r,String date,int s,int e){
-        if(s>=e)return false;
-        if(date.equals(SAMPLE_DAY)&&overlaps(s,e,540,600)&&(r.equals("Meeting Room 4")||r.equals("Seminar Room 2")))return false;
-        for(Booking b:bookings)if(b.room.equals(r)&&b.day.equals(date)&&overlaps(s,e,b.start,b.end)&&(b.status.equals("Confirmed")||b.status.equals("Cancellation pending")))return false;
+
+    // ==================================================
+    // DATE, TIME AND ROOM AVAILABILITY
+    // ==================================================
+
+    private String pretty(String d) {
+
+        return LocalDate.parse(d).format(dateFormat);
+    }
+
+    private String clock(int t) {
+
+        return String.format(
+                Locale.ENGLISH,
+                "%02d:%02d",
+                t / 60,
+                t % 60
+        );
+    }
+
+    private String interval(int s, int e) {
+
+        return clock(s) + "–" + clock(e);
+    }
+
+    private boolean overlaps(int a, int b, int c, int d) {
+
+        return a < d && c < b;
+    }
+
+    private boolean available(
+            String r, String date, int s, int e) {
+
+        if (s >= e) {
+            return false;
+        }
+
+        // Temporary demonstration reservations.
+        if (date.equals(SAMPLE_DAY)
+                && overlaps(s, e, 540, 600)
+                && (r.equals("Meeting Room 4")
+                || r.equals("Seminar Room 2"))) {
+
+            return false;
+        }
+
+        for (Booking b : bookings) {
+
+            if (b.room.equals(r)
+                    && b.day.equals(date)
+                    && overlaps(s, e, b.start, b.end)
+                    && (b.status.equals("Confirmed")
+                    || b.status.equals("Cancellation pending"))) {
+
+                return false;
+            }
+        }
+
         return true;
     }
-    private void pickDate(){LocalDate d=LocalDate.parse(day);new DatePickerDialog(this,(v,y,m,dd)->{day=LocalDate.of(y,m+1,dd).toString();searched=false;render();},d.getYear(),d.getMonthValue()-1,d.getDayOfMonth()).show();}
-    private void pickTime(boolean first){int t=first?start:end;new TimePickerDialog(this,(v,h,m)->{if(first)start=h*60+m;else end=h*60+m;searched=false;render();},t/60,t%60,true).show();}
-    private void showRooms(){
-        shell("Available rooms","Employee access",false,true);
-        heading(content,"1  Choose your date and time");label(content,"Date");add(content,button(pretty(day),1,this::pickDate),12);
-        LinearLayout times=horizontal(),a=vertical(),b=vertical();label(a,"Start time");add(a,button(clock(start),1,()->pickTime(true)),0);label(b,"End time");add(b,button(clock(end),1,()->pickTime(false)),0);weighted(times,a,10);weighted(times,b,0);add(content,times,12);
-        add(content,button("Find available rooms",0,()->{if(start>=end){message("Check the time","End time must be after start time.");return;}searchDay=day;searchStart=start;searchEnd=end;searched=true;render();}),24);
-        heading(content,"2  Select an available room");
-        if(!searched){note(content,"Choose a valid time and select Find available rooms.");return;}
-        ArrayList<String> found=new ArrayList<>();for(String r:ROOMS)if(available(r,searchDay,searchStart,searchEnd))found.add(r);
-        add(content,text(found.size()+" rooms available for the selected time",14,MUTED,false),12);
-        if(found.isEmpty()){note(content,"No rooms are available. Try a different date or time.");return;}
-        boolean wide=getResources().getConfiguration().screenWidthDp>=600;
-        for(int i=0;i<found.size();i+=wide?2:1){if(wide){LinearLayout row=horizontal();weighted(row,roomCard(found.get(i)),8);if(i+1<found.size())weighted(row,roomCard(found.get(i+1)),0);else weighted(row,new View(this),0);add(content,row,10);}else add(content,roomCard(found.get(i)),10);}
+
+    private void pickDate() {
+
+        LocalDate d = LocalDate.parse(day);
+
+        new DatePickerDialog(
+                this,
+                (v, y, m, dd) -> {
+
+                    day = LocalDate.of(
+                            y, m + 1, dd).toString();
+
+                    searched = false;
+
+                    render();
+                },
+                d.getYear(),
+                d.getMonthValue() - 1,
+                d.getDayOfMonth()
+        ).show();
     }
-    private LinearLayout roomCard(String r){LinearLayout c=card();add(c,text(r,18,INK,true),6);status(c,"Available");add(c,button("Select room",1,()->{room=r;purpose="";go("request");}),0);return c;}
-    // STAGE3_BEGIN
-    private void showRequest(){
-        shell("Request a booking","Employee • "+room,true,false);
-        heading(content,"1  Review room and time");LinearLayout c=card();add(c,text(room,20,INK,true),8);status(c,"Available");add(c,text(pretty(searchDay)+"\n"+interval(searchStart,searchEnd),16,INK,false),12);add(c,button("Change room or time",1,()->go("rooms")),0);add(content,c,20);
-        heading(content,"2  Enter your meeting purpose");label(content,"Purpose");EditText reason=field("e.g. Project meeting",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);reason.setText(purpose);reason.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){purpose=s.toString();}public void afterTextChanged(Editable e){}});add(content,reason,18);
-        heading(content,"3  Submit your request");note(content,"A manager will review your request. The room is not confirmed until approved. If it becomes unavailable, choose another room or time.");
-        TextView error=text("",14,RED,true);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);add(content,error,8);
-        add(content,button("Submit booking request",0,()->{
-            if(purpose.trim().isEmpty()){error.setText("Enter a meeting purpose.");reason.requestFocus();return;}
-            if(!available(room,searchDay,searchStart,searchEnd)){error.setText("This room is no longer available. Change the room or time.");return;}
-            for(Booking b:bookings)if(b.room.equals(room)&&b.day.equals(searchDay)&&b.status.equals("Pending")&&overlaps(b.start,b.end,searchStart,searchEnd)){error.setText("You already have an overlapping pending request for this room.");return;}
-            bookings.add(new Booking(room,searchDay,searchStart,searchEnd,purpose.trim(),"Pending"));purpose="";go("bookings");message("Request submitted","Your booking request is pending manager approval. Track it in My bookings.");
-        }),12);add(content,button("Back to available rooms",1,()->go("rooms")),10);add(content,text("Track the request in My bookings.",14,MUTED,false),0);
+
+    private void pickTime(boolean first) {
+
+        int t = first ? start : end;
+
+        new TimePickerDialog(
+                this,
+                (v, h, m) -> {
+
+                    if (first) {
+                        start = h * 60 + m;
+                    } else {
+                        end = h * 60 + m;
+                    }
+
+                    searched = false;
+
+                    render();
+                },
+                t / 60,
+                t % 60,
+                true
+        ).show();
     }
-    private void showBookings(){
-        shell("My bookings","Your personal reservations",true,true);
-        String[] groups={"Confirmed","Pending","Cancellation pending","Cancelled","Rejected"};
-        for(String group:groups){boolean first=true;for(Booking b:bookings){if(!b.status.equals(group))continue;if(first){heading(content,group.equals("Confirmed")?"Confirmed bookings":group.equals("Pending")?"Pending requests":group);first=false;}
-            LinearLayout c=card();add(c,text(b.room,20,INK,true),6);status(c,b.status);add(c,text(pretty(b.day)+" • "+interval(b.start,b.end)+"\n"+b.purpose,15,INK,false),12);
-            if(group.equals("Confirmed")){add(c,text("No longer need this room?",14,MUTED,false),8);add(c,button("Request cancellation",2,()->confirmCancellation(b)),8);add(c,text("Manager approval is required.",14,MUTED,false),0);}
-            else if(group.equals("Pending"))add(c,text("Waiting for manager approval.",14,MUTED,false),0);
-            else if(group.equals("Cancellation pending"))add(c,text("Your booking remains reserved until the manager approves cancellation.",14,MUTED,false),0);
-            add(content,c,16);
-        }}
-        if(bookings.isEmpty())note(content,"No bookings yet. Find an available room to get started.");
-        note(content,"Cancellation: review the reservation, then confirm or keep it. Your booking remains reserved until approval.");
+
+    // ==================================================
+    // M01 - MANAGER DASHBOARD
+    // ==================================================
+
+    private void showManagerDashboard() {
+
+        shell(
+                "Manager dashboard",
+                "Manager access",
+                false,
+                false
+        );
+
+        heading(content, "Welcome, " + session.username);
+
+        note(
+                content,
+                "View the availability of all meeting and seminar "
+                        + "rooms for the selected date and time."
+        );
+
+        heading(content, "1  Choose date and time");
+
+        label(content, "Date");
+
+        add(
+                content,
+                button(pretty(day), 1, this::pickDate),
+                12
+        );
+
+        LinearLayout times = horizontal();
+        LinearLayout a = vertical();
+        LinearLayout b = vertical();
+
+        label(a, "Start time");
+
+        add(
+                a,
+                button(clock(start), 1, () -> pickTime(true)),
+                0
+        );
+
+        label(b, "End time");
+
+        add(
+                b,
+                button(clock(end), 1, () -> pickTime(false)),
+                0
+        );
+
+        weighted(times, a, 10);
+        weighted(times, b, 0);
+
+        add(content, times, 18);
+
+        heading(content, "2  Room status");
+
+        if (start >= end) {
+
+            note(content, "End time must be after start time.");
+
+            return;
+        }
+
+        int availableCount = 0;
+
+        for (String r : ROOMS) {
+
+            if (available(r, day, start, end)) {
+                availableCount++;
+            }
+        }
+
+        LinearLayout summary = card();
+
+        add(
+                summary,
+                text("Total rooms: " + ROOMS.length,
+                        18, INK, true),
+                8
+        );
+
+        add(
+                summary,
+                text("Available: " + availableCount,
+                        16, GREEN, true),
+                6
+        );
+
+        add(
+                summary,
+                text("Booked: " + (ROOMS.length - availableCount),
+                        16, AMBER, true),
+                0
+        );
+
+        add(content, summary, 16);
+
+        boolean wide =
+                getResources().getConfiguration().screenWidthDp
+                        >= 600;
+
+        for (int i = 0; i < ROOMS.length; i += wide ? 2 : 1) {
+
+            if (wide) {
+
+                LinearLayout row = horizontal();
+
+                weighted(
+                        row,
+                        managerRoomCard(ROOMS[i]),
+                        8
+                );
+
+                if (i + 1 < ROOMS.length) {
+
+                    weighted(
+                            row,
+                            managerRoomCard(ROOMS[i + 1]),
+                            0
+                    );
+
+                } else {
+
+                    weighted(row, new View(this), 0);
+                }
+
+                add(content, row, 10);
+
+            } else {
+
+                add(
+                        content,
+                        managerRoomCard(ROOMS[i]),
+                        10
+                );
+            }
+        }
+
+        note(
+                content,
+                "Demonstration booking data. Permanent storage "
+                        + "will be added in the SQLite implementation."
+        );
     }
-    private void confirmCancellation(Booking b){new AlertDialog.Builder(this).setTitle("Request cancellation?").setMessage(b.room+"\n"+pretty(b.day)+" • "+interval(b.start,b.end)+"\n\nYour reservation remains active until a manager approves the cancellation.").setNegativeButton("Keep booking",null).setPositiveButton("Send request",(d,w)->{b.status="Cancellation pending";render();message("Cancellation requested","Your cancellation is pending manager approval.");}).show();}
+
+    private LinearLayout managerRoomCard(String r) {
+
+        LinearLayout c = card();
+
+        add(c, text(r, 18, INK, true), 6);
+
+        boolean free = available(r, day, start, end);
+
+        status(c, free ? "Available" : "Booked");
+
+        add(
+                c,
+                text(
+                        pretty(day) + " • " + interval(start, end),
+                        14,
+                        MUTED,
+                        false
+                ),
+                0
+        );
+
+        return c;
+    }
+
+    // ==================================================
+    // E01 - EMPLOYEE AVAILABLE ROOMS
+    // ==================================================
+
+    private void showRooms() {
+
+        shell(
+                "Available rooms",
+                "Employee access",
+                false,
+                true
+        );
+
+        heading(content, "1  Choose your date and time");
+
+        label(content, "Date");
+
+        add(
+                content,
+                button(pretty(day), 1, this::pickDate),
+                12
+        );
+
+        LinearLayout times = horizontal();
+        LinearLayout a = vertical();
+        LinearLayout b = vertical();
+
+        label(a, "Start time");
+
+        add(
+                a,
+                button(clock(start), 1, () -> pickTime(true)),
+                0
+        );
+
+        label(b, "End time");
+
+        add(
+                b,
+                button(clock(end), 1, () -> pickTime(false)),
+                0
+        );
+
+        weighted(times, a, 10);
+        weighted(times, b, 0);
+
+        add(content, times, 12);
+
+        add(content, button("Find available rooms", 0, () -> {
+
+            if (start >= end) {
+
+                message(
+                        "Check the time",
+                        "End time must be after start time."
+                );
+
+                return;
+            }
+
+            searchDay = day;
+            searchStart = start;
+            searchEnd = end;
+
+            searched = true;
+
+            render();
+
+        }), 24);
+
+        heading(content, "2  Select an available room");
+
+        if (!searched) {
+
+            note(
+                    content,
+                    "Choose a valid time and select Find available rooms."
+            );
+
+            return;
+        }
+
+        ArrayList<String> found = new ArrayList<>();
+
+        for (String r : ROOMS) {
+
+            if (available(r, searchDay, searchStart, searchEnd)) {
+                found.add(r);
+            }
+        }
+
+        add(
+                content,
+                text(
+                        found.size()
+                                + " rooms available for the selected time",
+                        14,
+                        MUTED,
+                        false
+                ),
+                12
+        );
+
+        if (found.isEmpty()) {
+
+            note(
+                    content,
+                    "No rooms are available. Try a different date or time."
+            );
+
+            return;
+        }
+
+        boolean wide =
+                getResources().getConfiguration().screenWidthDp
+                        >= 600;
+
+        for (int i = 0; i < found.size(); i += wide ? 2 : 1) {
+
+            if (wide) {
+
+                LinearLayout row = horizontal();
+
+                weighted(row, roomCard(found.get(i)), 8);
+
+                if (i + 1 < found.size()) {
+
+                    weighted(
+                            row,
+                            roomCard(found.get(i + 1)),
+                            0
+                    );
+
+                } else {
+
+                    weighted(row, new View(this), 0);
+                }
+
+                add(content, row, 10);
+
+            } else {
+
+                add(content, roomCard(found.get(i)), 10);
+            }
+        }
+    }
+
+    private LinearLayout roomCard(String r) {
+
+        LinearLayout c = card();
+
+        add(c, text(r, 18, INK, true), 6);
+
+        status(c, "Available");
+
+        add(c, button("Select room", 1, () -> {
+
+            room = r;
+            purpose = "";
+
+            go("request");
+
+        }), 0);
+
+        return c;
+    }
+
+    // ==================================================
+    // E02 - EMPLOYEE BOOKING REQUEST
+    // ==================================================
+
+    private void showRequest() {
+
+        shell(
+                "Request a booking",
+                "Employee • " + room,
+                true,
+                false
+        );
+
+        heading(content, "1  Review room and time");
+
+        LinearLayout c = card();
+
+        add(c, text(room, 20, INK, true), 8);
+
+        status(c, "Available");
+
+        add(
+                c,
+                text(
+                        pretty(searchDay) + "\n"
+                                + interval(searchStart, searchEnd),
+                        16,
+                        INK,
+                        false
+                ),
+                12
+        );
+
+        add(
+                c,
+                button(
+                        "Change room or time",
+                        1,
+                        () -> go("rooms")
+                ),
+                0
+        );
+
+        add(content, c, 20);
+
+        heading(content, "2  Enter your meeting purpose");
+
+        label(content, "Purpose");
+
+        EditText reason = field(
+                "e.g. Project meeting",
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        );
+
+        reason.setText(purpose);
+
+        reason.addTextChangedListener(new TextWatcher() {
+
+            @Override
+            public void beforeTextChanged(
+                    CharSequence s, int st, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(
+                    CharSequence s, int st, int before, int count) {
+
+                purpose = s.toString();
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+            }
+        });
+
+        add(content, reason, 18);
+
+        heading(content, "3  Submit your request");
+
+        note(
+                content,
+                "A manager will review your request. "
+                        + "The room is not confirmed until approved. "
+                        + "If it becomes unavailable, choose another "
+                        + "room or time."
+        );
+
+        TextView error = text("", 14, RED, true);
+
+        error.setAccessibilityLiveRegion(
+                View.ACCESSIBILITY_LIVE_REGION_POLITE
+        );
+
+        add(content, error, 8);
+
+        add(content, button("Submit booking request", 0, () -> {
+
+            if (purpose.trim().isEmpty()) {
+
+                error.setText("Enter a meeting purpose.");
+
+                reason.requestFocus();
+
+                return;
+            }
+
+            if (!available(
+                    room, searchDay, searchStart, searchEnd)) {
+
+                error.setText(
+                        "This room is no longer available. "
+                                + "Change the room or time."
+                );
+
+                return;
+            }
+
+            for (Booking b : bookings) {
+
+                if (session.username.equals(b.owner)
+                        && b.room.equals(room)
+                        && b.day.equals(searchDay)
+                        && b.status.equals("Pending")
+                        && overlaps(
+                        b.start, b.end, searchStart, searchEnd)) {
+
+                    error.setText(
+                            "You already have an overlapping "
+                                    + "pending request for this room."
+                    );
+
+                    return;
+                }
+            }
+
+            bookings.add(new Booking(
+                    room,
+                    searchDay,
+                    searchStart,
+                    searchEnd,
+                    purpose.trim(),
+                    "Pending",
+                    session.username
+            ));
+
+            purpose = "";
+
+            go("bookings");
+
+            message(
+                    "Request submitted",
+                    "Your booking request is pending manager approval. "
+                            + "Track it in My bookings."
+            );
+
+        }), 12);
+
+        add(
+                content,
+                button(
+                        "Back to available rooms",
+                        1,
+                        () -> go("rooms")
+                ),
+                10
+        );
+
+        add(
+                content,
+                text(
+                        "Track the request in My bookings.",
+                        14, MUTED, false
+                ),
+                0
+        );
+    }
+
+    // ==================================================
+    // E03 - EMPLOYEE PERSONAL BOOKINGS
+    // ==================================================
+
+    private void showBookings() {
+
+        shell(
+                "My bookings",
+                "Your personal reservations",
+                true,
+                true
+        );
+
+        String[] groups = {
+                "Confirmed",
+                "Pending",
+                "Cancellation pending",
+                "Cancelled",
+                "Rejected"
+        };
+
+        for (String group : groups) {
+
+            boolean first = true;
+
+            for (Booking b : bookings) {
+
+                // Employees may only view their own bookings.
+                if (!session.username.equals(b.owner)
+                        || !b.status.equals(group)) {
+
+                    continue;
+                }
+
+                if (first) {
+
+                    heading(
+                            content,
+                            group.equals("Confirmed")
+                                    ? "Confirmed bookings"
+                                    : group.equals("Pending")
+                                    ? "Pending requests" : group
+                    );
+
+                    first = false;
+                }
+
+                LinearLayout c = card();
+
+                add(c, text(b.room, 20, INK, true), 6);
+
+                status(c, b.status);
+
+                add(
+                        c,
+                        text(
+                                pretty(b.day) + " • "
+                                        + interval(b.start, b.end)
+                                        + "\n" + b.purpose,
+                                15,
+                                INK,
+                                false
+                        ),
+                        12
+                );
+
+                if (group.equals("Confirmed")) {
+
+                    add(
+                            c,
+                            text(
+                                    "No longer need this room?",
+                                    14, MUTED, false
+                            ),
+                            8
+                    );
+
+                    add(
+                            c,
+                            button(
+                                    "Request cancellation",
+                                    2,
+                                    () -> confirmCancellation(b)
+                            ),
+                            8
+                    );
+
+                    add(
+                            c,
+                            text(
+                                    "Manager approval is required.",
+                                    14, MUTED, false
+                            ),
+                            0
+                    );
+
+                } else if (group.equals("Pending")) {
+
+                    add(
+                            c,
+                            text(
+                                    "Waiting for manager approval.",
+                                    14, MUTED, false
+                            ),
+                            0
+                    );
+
+                } else if (group.equals("Cancellation pending")) {
+
+                    add(
+                            c,
+                            text(
+                                    "Your booking remains reserved "
+                                            + "until the manager "
+                                            + "approves cancellation.",
+                                    14, MUTED, false
+                            ),
+                            0
+                    );
+                }
+
+                add(content, c, 16);
+            }
+        }
+
+        boolean hasOwnBookings = false;
+
+        for (Booking booking : bookings) {
+
+            if (session.username.equals(booking.owner)) {
+
+                hasOwnBookings = true;
+            }
+        }
+
+        if (!hasOwnBookings) {
+
+            note(
+                    content,
+                    "No bookings yet. Find an available room to get started."
+            );
+        }
+
+        note(
+                content,
+                "Cancellation: review the reservation, then confirm "
+                        + "or keep it. Your booking remains reserved "
+                        + "until approval."
+        );
+    }
+
+    private void confirmCancellation(Booking b) {
+
+        if (!"employee".equals(session.role)
+                || !session.username.equals(b.owner)
+                || !"Confirmed".equals(b.status)) {
+
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+
+                .setTitle("Request cancellation?")
+
+                .setMessage(
+                        b.room + "\n"
+                                + pretty(b.day) + " • "
+                                + interval(b.start, b.end)
+                                + "\n\nYour reservation remains active "
+                                + "until a manager approves the cancellation."
+                )
+
+                .setNegativeButton("Keep booking", null)
+
+                .setPositiveButton("Send request", (d, w) -> {
+
+                    b.status = "Cancellation pending";
+
+                    render();
+
+                    message(
+                            "Cancellation requested",
+                            "Your cancellation is pending manager approval."
+                    );
+                })
+
+                .show();
+    }
 }
