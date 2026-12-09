@@ -115,8 +115,77 @@ public class MainActivity extends ComponentActivity {
         label(content,"Username");EditText user=field("Enter username",InputType.TYPE_CLASS_TEXT);add(content,user,16);
         label(content,"Password");EditText pass=field("Enter password",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);add(content,pass,8);
         TextView error=text("",14,RED,true);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);add(content,error,10);
-        add(content,button("Log in",0,()->{if(user.getText().toString().trim().equals("employee")&&pass.getText().toString().equals("demo123")){go("rooms");}else{error.setText("Incorrect username or password. Check and try again.");}}),16);
-        note(content,"Employee demonstration account. Your account determines your role.");
+        add(content, button("Log in", 0, () -> {
+
+            if (!user.isEnabled()) {
+                return;
+            }
+
+            String username = user.getText().toString().trim();
+            String password = pass.getText().toString();
+
+            if (username.isEmpty() || password.isEmpty()) {
+                error.setText("Please enter username and password.");
+                return;
+            }
+
+            error.setText("Signing in...");
+            user.setEnabled(false);
+            pass.setEnabled(false);
+
+            new Thread(() -> {
+
+                try {
+                    ApiService apiService =
+                            new ApiService(BuildConfig.COURSEWORK_STUDENT_ID);
+
+                    String role = apiService.authenticate(
+                            username, password);
+
+                    runOnUiThread(() -> {
+
+                        if (isDestroyed() || !user.isAttachedToWindow()) {
+                            return;
+                        }
+
+                        user.setEnabled(true);
+                        pass.setEnabled(true);
+
+                        if ("employee".equals(role)) {
+                            error.setText("");
+                            pass.setText("");
+                            go("rooms");
+
+                        } else if ("manager".equals(role)) {
+                            pass.setText("");
+                            error.setText("Manager verified. Dashboard pending.");
+
+                        } else {
+                            error.setText(
+                                    "Incorrect username or password.");
+                        }
+                    });
+
+                } catch (Exception e) {
+
+                    runOnUiThread(() -> {
+
+                        if (isDestroyed() || !user.isAttachedToWindow()) {
+                            return;
+                        }
+
+                        user.setEnabled(true);
+                        pass.setEnabled(true);
+
+                        error.setText(
+                                "Login failed. Check VPN or API settings.");
+                    });
+                }
+
+            }).start();
+
+        }), 12);
+        note(content, "Sign in with your assigned Manager or Employee account.");
     }
     // STAGE2_BEGIN
     private String pretty(String d){return LocalDate.parse(d).format(dateFormat);}

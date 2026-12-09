@@ -1,6 +1,16 @@
+import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
 }
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+val courseworkStudentId =
+    localProperties.getProperty("COURSEWORK_STUDENT_ID", "").trim()
 
 android {
     namespace = "com.example.officespace"
@@ -8,8 +18,17 @@ android {
         version = release(37)
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.example.officespace"
+        buildConfigField(
+            "String",
+            "COURSEWORK_STUDENT_ID",
+            "\"$courseworkStudentId\""
+        )
         minSdk = 26
         targetSdk = 37
         versionCode = 1
