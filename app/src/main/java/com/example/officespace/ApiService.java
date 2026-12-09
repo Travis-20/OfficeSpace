@@ -6,8 +6,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -20,11 +21,18 @@ public class ApiService {
     private final String studentId;
 
     public ApiService(String studentId) {
+
         this.studentId = studentId;
     }
 
-    private String sendGetRequest(String endpoint)
-            throws Exception {
+    // ==================================================
+    // COMMON HTTP REQUEST METHOD
+    // ==================================================
+
+    private JSONObject sendRequest(
+            String method,
+            String endpoint,
+            JSONObject body) throws Exception {
 
         URL url = new URL(BASE_URL + endpoint);
 
@@ -32,54 +40,243 @@ public class ApiService {
                 (HttpURLConnection) url.openConnection();
 
         try {
-            connection.setRequestMethod("GET");
+
+            connection.setRequestMethod(method);
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(false);
+
             connection.setRequestProperty(
                     "Accept", "application/json");
 
-            int responseCode = connection.getResponseCode();
+            if (body != null) {
 
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new IOException(
-                        "API error: " + responseCode);
+                connection.setDoOutput(true);
+
+                connection.setRequestProperty(
+                        "Content-Type",
+                        "application/json; charset=UTF-8"
+                );
+
+                byte[] data = body.toString().getBytes(
+                        StandardCharsets.UTF_8);
+
+                try (OutputStream output =
+                             connection.getOutputStream()) {
+
+                    output.write(data);
+                }
+            }
+
+            int responseCode =
+                    connection.getResponseCode();
+
+            if (responseCode < 200 || responseCode >= 300) {
+
+                if (responseCode == 404) {
+
+                    throw new IOException(
+                            "Requested resource not found.");
+
+                } else if (responseCode == 400) {
+
+                    throw new IOException(
+                            "Invalid user data.");
+
+                } else {
+
+                    throw new IOException(
+                            "API request failed: HTTP "
+                                    + responseCode);
+                }
             }
 
             StringBuilder response = new StringBuilder();
 
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(
-                            connection.getInputStream(),
-                            StandardCharsets.UTF_8))) {
+            try (BufferedReader reader =
+                         new BufferedReader(
+                                 new InputStreamReader(
+                                         connection.getInputStream(),
+                                         StandardCharsets.UTF_8
+                                 )
+                         )) {
 
                 String line;
 
                 while ((line = reader.readLine()) != null) {
+
                     response.append(line);
                 }
             }
 
-            return response.toString();
+            if (response.length() == 0) {
+
+                return new JSONObject();
+            }
+
+            return new JSONObject(response.toString());
 
         } finally {
+
             connection.disconnect();
         }
     }
 
-    // Retrieve users from the student's API database.
-    JSONArray getAllUsers() throws Exception {
+    // ==================================================
+    // CREATE USER - POST
+    // ==================================================
 
-        String response = sendGetRequest(
-                "read_all_users/" + Uri.encode(studentId));
+    public JSONObject createUser(
+            String username,
+            String password,
+            String firstname,
+            String lastname,
+            String email,
+            String contact,
+            String usertype) throws Exception {
 
-        JSONObject jsonObject = new JSONObject(response);
+        JSONObject body = buildUserData(
+                username,
+                password,
+                firstname,
+                lastname,
+                email,
+                contact,
+                usertype
+        );
 
-        return jsonObject.getJSONArray("users");
+        return sendRequest(
+                "POST",
+                "create_user/" + Uri.encode(studentId),
+                body
+        );
     }
 
-    // Verify login credentials and return the user's role.
-    public String authenticate(String username, String password)
-            throws Exception {
+    // ==================================================
+    // READ ALL USERS - GET
+    // ==================================================
+
+    public JSONArray getAllUsers() throws Exception {
+
+        JSONObject response = sendRequest(
+                "GET",
+                "read_all_users/" + Uri.encode(studentId),
+                null
+        );
+
+        return response.getJSONArray("users");
+    }
+
+    // ==================================================
+    // READ SPECIFIC USER - GET
+    // ==================================================
+
+    public JSONObject getUser(
+            String userId) throws Exception {
+
+        JSONObject response = sendRequest(
+                "GET",
+                "read_user/"
+                        + Uri.encode(studentId)
+                        + "/"
+                        + Uri.encode(userId),
+                null
+        );
+
+        return response.getJSONObject("user");
+    }
+
+    // ==================================================
+    // UPDATE USER - PUT
+    // ==================================================
+
+    public JSONObject updateUser(
+            String userId,
+            String username,
+            String password,
+            String firstname,
+            String lastname,
+            String email,
+            String contact,
+            String usertype) throws Exception {
+
+        JSONObject body = buildUserData(
+                username,
+                password,
+                firstname,
+                lastname,
+                email,
+                contact,
+                usertype
+        );
+
+        return sendRequest(
+                "PUT",
+                "update_user/"
+                        + Uri.encode(studentId)
+                        + "/"
+                        + Uri.encode(userId),
+                body
+        );
+    }
+
+    // ==================================================
+    // DELETE USER - DELETE
+    // ==================================================
+
+    public JSONObject deleteUser(
+            String userId) throws Exception {
+
+        return sendRequest(
+                "DELETE",
+                "delete_user/"
+                        + Uri.encode(studentId)
+                        + "/"
+                        + Uri.encode(userId),
+                null
+        );
+    }
+
+    // ==================================================
+    // BUILD USER JSON DATA
+    // ==================================================
+
+    private JSONObject buildUserData(
+            String username,
+            String password,
+            String firstname,
+            String lastname,
+            String email,
+            String contact,
+            String usertype) throws Exception {
+
+        if (!"manager".equalsIgnoreCase(usertype)
+                && !"employee".equalsIgnoreCase(usertype)) {
+
+            throw new IllegalArgumentException(
+                    "Invalid user role.");
+        }
+
+        JSONObject body = new JSONObject();
+
+        body.put("username", username);
+        body.put("password", password);
+        body.put("firstname", firstname);
+        body.put("lastname", lastname);
+        body.put("email", email);
+        body.put("contact", contact);
+        body.put("usertype", usertype);
+
+        return body;
+    }
+
+    // ==================================================
+    // USER AUTHENTICATION
+    // ==================================================
+
+    public String authenticate(
+            String username,
+            String password) throws Exception {
 
         JSONArray users = getAllUsers();
 
@@ -87,27 +284,29 @@ public class ApiService {
 
             JSONObject user = users.getJSONObject(i);
 
-            String apiUsername = user.optString("username");
-            String apiPassword = user.optString("password");
-
-            if (username.equals(apiUsername)
-                    && password.equals(apiPassword)) {
+            if (username.equals(user.optString("username"))
+                    && password.equals(
+                    user.optString("password"))) {
 
                 String role = user.optString("usertype");
 
                 if ("manager".equalsIgnoreCase(role)) {
+
                     return "manager";
-                }
 
-                if ("employee".equalsIgnoreCase(role)) {
+                } else if (
+                        "employee".equalsIgnoreCase(role)) {
+
                     return "employee";
-                }
 
-                throw new IOException("Unsupported user role");
+                } else {
+
+                    throw new IOException(
+                            "Unsupported user role.");
+                }
             }
         }
 
-        // Invalid username or password.
         return null;
     }
 }

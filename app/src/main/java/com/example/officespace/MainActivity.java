@@ -1231,7 +1231,9 @@ public class MainActivity extends ComponentActivity {
                         pass.setEnabled(true);
 
                         error.setText(
-                                "Login failed. Check VPN or API settings.");
+                                "Login failed. Check your VPN connection and try again."
+                        );
+                        );
                     });
                 }
 
@@ -1412,6 +1414,38 @@ public class MainActivity extends ComponentActivity {
                 "Employee requests",
                 1,
                 () -> go("manager_requests")
+        ), 12);
+
+        add(content, button(
+                "Manage employees",
+                1,
+                () -> {
+
+                    if (!isManager()) {
+                        return;
+                    }
+
+                    new UserManagement(
+                            this,
+
+                            () -> isManager()
+                                    && screen.equals("manager_dashboard"),
+
+                            username -> {
+
+                                for (Booking b : bookings) {
+
+                                    if (username.equalsIgnoreCase(b.owner)) {
+
+                                        return true;
+                                    }
+                                }
+
+                                return false;
+                            }
+
+                    ).show();
+                }
         ), 12);
 
         note(
