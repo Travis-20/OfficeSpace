@@ -1233,7 +1233,6 @@ public class MainActivity extends ComponentActivity {
                         error.setText(
                                 "Login failed. Check your VPN connection and try again."
                         );
-                        );
                     });
                 }
 
